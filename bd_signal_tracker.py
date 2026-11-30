@@ -86,13 +86,25 @@ def reset_stats_cycle(stats):
 # ================= টেলিগ্রাম মেসেজ পাঠানো =================
 def send_telegram(message):
   if not TELEGRAM_TOKEN or not CHAT_ID:
-    return
+    print("[Telegram Error] Token বা Chat ID নেই।")
+    return False
+
   url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
   payload = {"chat_id": CHAT_ID, "text": message, "parse_mode": "Markdown"}
+
   try:
-    requests.post(url, json=payload, timeout=10)
+    response = requests.post(url, json=payload, timeout=10)
+    response.raise_for_status()
+    result = response.json()
+
+    if result.get("ok"):
+      return True
+
+    print(f"[Telegram Error] {result}")
   except Exception as e:
     print(f"[Telegram Error] {e}")
+
+  return False
 
 
 # ================= মার্কেট ডাটা সংগ্রহ =================
@@ -241,6 +253,12 @@ def main():
 
   while True:
     stats = load_stats()
+    now = now_bdt()
+    heartbeat_bucket = now.strftime("%Y-%m-%d-%H-") + str(now.minute // 5)
+    signal_sent_this_run = False
+    api_ok = True
+    api_failed_symbols = []
+
 
     cycle_start = datetime.fromisoformat(stats["cycle_started_at"])
     cycle_expired = now_bdt() >= cycle_start + timedelta(days=CYCLE_DAYS)
@@ -252,6 +270,8 @@ def main():
     for symbol in SYMBOLS:
       candles = get_market_data(symbol)
       if not candles:
+        api_ok = False
+        api_failed_symbols.append(symbol)
         continue
 
       signal, price, sl, tp = analyze_market(candles)
@@ -301,7 +321,39 @@ def main():
             f"{format_scoreboard(stats, len(stats['active_trades']))}"
         )
         print("\n" + msg + "\n")
-        send_telegram(msg)
+        signal_sent_this_run = True
+        if send_telegram(msg):
+          stats["last_signal_bucket"] = heartbeat_bucket
+          save_stats(stats)
+
+    # প্রতি ৫ মিনিটের Bucket-এ Signal না থাকলে Status পাঠান
+    if (
+        not signal_sent_this_run
+        and stats.get("last_signal_bucket") != heartbeat_bucket
+        and stats.get("last_status_bucket") != heartbeat_bucket
+    ):
+      if api_ok:
+        status_msg = (
+            "✅ *BD Trading Bot সচল আছে*\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            "এই ৫ মিনিটে কোনো নতুন ট্রেড সিগন্যাল পাওয়া যায়নি।\n"
+            "Twelve Data API থেকে প্রয়োজনীয় মার্কেট ডেটা পাওয়া গেছে।\n"
+            "চিন্তা করবেন না, পরবর্তী ৫ মিনিটেও পরীক্ষা চলবে।\n"
+            "━━━━━━━━━━━━━━━━━━"
+        )
+      else:
+        failed = ", ".join(api_failed_symbols)
+        status_msg = (
+            "⚠️ *BD Trading Bot API সতর্কতা*\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            f"এই Symbol-গুলোর ডেটা পাওয়া যায়নি: {failed}\n"
+            "তাই Bot-এর সম্পূর্ণ কার্যক্রম নিশ্চিত করা যাচ্ছে না।\n"
+            "পরবর্তী রানেও আবার পরীক্ষা হবে।"
+        )
+
+      if send_telegram(status_msg):
+        stats["last_status_bucket"] = heartbeat_bucket
+        save_stats(stats)
 
     if cycle_expired and not stats["active_trades"]:
       reset_stats_cycle(stats)
