@@ -19,6 +19,7 @@ MAX_TRADE_MINUTES = (
 )
 CHECK_INTERVAL_SECONDS = 60  # প্রতি কত সেকেন্ড পরপর চেক করবে
 STATS_FILE = "trade_stats_bd.json"
+CYCLE_DAYS = 30
 
 BDT = timezone(timedelta(hours=6))
 
@@ -45,21 +46,41 @@ def get_bd_session(dt):
 # ================= হিসাব সংরক্ষণের ফাংশন =================
 def load_stats():
   if not os.path.exists(STATS_FILE):
-    return {
+    stats = {
         "total_signals": 0,
         "wins": 0,
         "losses": 0,
         "expired": 0,
         "active_trades": [],
         "history": [],
+        "cycle_started_at": now_bdt().isoformat(),
     }
+    save_stats(stats)
+    return stats
+
   with open(STATS_FILE, "r", encoding="utf-8") as f:
-    return json.load(f)
+    stats = json.load(f)
+
+  if "cycle_started_at" not in stats:
+    stats["cycle_started_at"] = now_bdt().isoformat()
+    save_stats(stats)
+
+  return stats
 
 
 def save_stats(stats):
   with open(STATS_FILE, "w", encoding="utf-8") as f:
     json.dump(stats, f, indent=4, ensure_ascii=False)
+
+
+def reset_stats_cycle(stats):
+  stats["total_signals"] = 0
+  stats["wins"] = 0
+  stats["losses"] = 0
+  stats["expired"] = 0
+  stats["history"] = []
+  stats["cycle_started_at"] = now_bdt().isoformat()
+  save_stats(stats)
 
 
 # ================= টেলিগ্রাম মেসেজ পাঠানো =================
@@ -221,6 +242,13 @@ def main():
   while True:
     stats = load_stats()
 
+    cycle_start = datetime.fromisoformat(stats["cycle_started_at"])
+    cycle_expired = now_bdt() >= cycle_start + timedelta(days=CYCLE_DAYS)
+
+    if cycle_expired and not stats["active_trades"]:
+      reset_stats_cycle(stats)
+      cycle_expired = False
+
     for symbol in SYMBOLS:
       candles = get_market_data(symbol)
       if not candles:
@@ -233,7 +261,7 @@ def main():
 
       # ২. নতুন সিগন্যাল তৈরি হলে বাংলাদেশ সময় ও মেয়াদসহ সংরক্ষণ করুন
       has_active = any(t["symbol"] == symbol for t in stats["active_trades"])
-      if signal and not has_active:
+      if signal and not has_active and not cycle_expired:
         open_dt = now_bdt()
         expire_dt = open_dt + timedelta(minutes=MAX_TRADE_MINUTES)
         open_str = open_dt.strftime("%Y-%m-%d %I:%M:%S %p BDT")
@@ -274,6 +302,9 @@ def main():
         )
         print("\n" + msg + "\n")
         send_telegram(msg)
+
+    if cycle_expired and not stats["active_trades"]:
+      reset_stats_cycle(stats)
 
     if os.getenv("GITHUB_ACTIONS") == "true":
       break
