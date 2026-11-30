@@ -3,11 +3,14 @@ import os
 import time
 from datetime import datetime, timedelta, timezone
 import requests
+from dotenv import load_dotenv
+
+load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), ".env"))
 
 # ================= কনফিগারেশন =================
-API_KEY = "1d9e02ff267444699f317bd694995cec"
-TELEGRAM_TOKEN = "8758234440:AAGTyykf4VUAzzfew-2uFcxO1JtUaqRUURU"
-CHAT_ID = "8631288512"
+API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 
 SYMBOLS = ["BTC/USD", "XAU/USD"]
 TIMEFRAME = "15min"
@@ -61,7 +64,7 @@ def save_stats(stats):
 
 # ================= টেলিগ্রাম মেসেজ পাঠানো =================
 def send_telegram(message):
-  if "YOUR_" in TELEGRAM_TOKEN or "YOUR_" in CHAT_ID:
+  if not TELEGRAM_TOKEN or not CHAT_ID:
     return
   url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
   payload = {"chat_id": CHAT_ID, "text": message, "parse_mode": "Markdown"}
@@ -73,7 +76,7 @@ def send_telegram(message):
 
 # ================= মার্কেট ডাটা সংগ্রহ =================
 def get_market_data(symbol):
-  if "YOUR_" in API_KEY:
+  if not API_KEY:
     print("[Warning] API_KEY সেট করা হয়নি।")
     return None
   url = f"https://api.twelvedata.com/time_series?symbol={symbol}&interval={TIMEFRAME}&outputsize=50&apikey={API_KEY}"
