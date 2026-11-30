@@ -1,4 +1,3 @@
-cat .github/workflows/bd-signal.yml
 name: BD Trading Signal Bot
 
 on:
@@ -6,14 +5,12 @@ on:
     - cron: '*/5 * * * *'
   workflow_dispatch:
 
-concurrency:
-  group: bd-trading-signal
-  cancel-in-progress: false
+permissions:
+  contents: write
 
 jobs:
-  run-signal:
+  run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
 
     steps:
       - name: Checkout repository
@@ -24,13 +21,7 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Prepare stats file
-        run: |
-          if [ ! -f trade_stats_bd.json ]; then
-            echo '{"total_signals":0,"wins":0,"losses":0,"expired":0,"active_trades":[],"history":[]}' > trade_stats_bd.json
-          fi
-
-      - name: Restore and save trade stats cache
+      - name: Cache stats file
         uses: actions/cache@v4
         with:
           path: trade_stats_bd.json
@@ -43,14 +34,20 @@ jobs:
 
       - name: Run trading signal bot
         env:
+          TZ: Asia/Dhaka
           TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python bd_signal_tracker.py
 
-name: BD Trading Signal Bot
-
-on:
-  schedule:
-    - cron: '*/5 * * * *'
-  workflow_dispatch:
+      - name: Commit updated stats if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update trade_stats_bd.json"
+            git push
+          else
+            echo "No changes to commit."
+          fi
