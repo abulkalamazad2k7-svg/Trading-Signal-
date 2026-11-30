@@ -1,0 +1,48 @@
+name: BD Trading Signal Bot
+
+on:
+  schedule:
+    - cron: '2-59/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: bd-trading-signal
+  cancel-in-progress: false
+
+jobs:
+  run-signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Prepare stats file
+        run: |
+          if [ ! -f trade_stats_bd.json ]; then
+            echo '{"total_signals":0,"wins":0,"losses":0,"expired":0,"active_trades":[],"history":[]}' > trade_stats_bd.json
+          fi
+
+      - name: Restore and save trade stats cache
+        uses: actions/cache@v4
+        with:
+          path: trade_stats_bd.json
+          key: bd-stats-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            bd-stats-${{ runner.os }}-
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      - name: Run trading signal bot
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python bd_signal_tracker.py

@@ -275,6 +275,8 @@ def main():
         print("\n" + msg + "\n")
         send_telegram(msg)
 
+    if os.getenv("GITHUB_ACTIONS") == "true":
+      break
     time.sleep(CHECK_INTERVAL_SECONDS)
 
 
